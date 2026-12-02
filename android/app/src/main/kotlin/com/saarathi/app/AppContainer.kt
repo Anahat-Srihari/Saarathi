@@ -9,6 +9,7 @@ import com.saarathi.app.data.db.KarmaRepository
 import com.saarathi.app.data.model.ModelRepository
 import com.saarathi.app.ingest.Attachment
 import com.saarathi.app.data.prefs.SettingsRepository
+import com.saarathi.app.data.scripture.BundledSources
 import com.saarathi.app.data.scripture.ScriptureDatabase
 import com.saarathi.app.data.scripture.ScriptureRepository
 import com.saarathi.app.ingest.AttachmentProcessor
@@ -57,6 +58,7 @@ class AppContainer(private val context: Context) {
     val journey: JourneyRepository by lazy { JourneyRepository(database) }
     val scriptureDb: ScriptureDatabase by lazy { ScriptureDatabase(context) }
     val scripture: ScriptureRepository by lazy { ScriptureRepository(scriptureDb) }
+    val bundled: BundledSources by lazy { BundledSources(context) }
     val lexicon: Lexicon by lazy { Lexicon.load(context) }
     val analyzer: QueryAnalyzer by lazy { QueryAnalyzer(lexicon) }
     val embedder: Embedder by lazy { Embedder(context) }

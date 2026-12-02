@@ -11,10 +11,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -90,18 +88,47 @@ object DailyWisdom {
     fun canNotify(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun schedule(context: Context, hour: Int, minute: Int) {
-        val now = LocalDateTime.now()
-        var next = now.toLocalDate().atTime(LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
-        if (!next.isAfter(now)) next = next.plusDays(1)
-        val delayMinutes = ChronoUnit.MINUTES.between(now, next)
-        val request = PeriodicWorkRequestBuilder<DailyWisdomWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
-            .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+    /** The unique name of the single pending "next notification" job. */
+    private const val NEXT_WORK = "daily_wisdom_next"
+    private const val KEY_HOUR = "hour"
+
+    /**
+     * Schedules ONE notification for the next time the clock reads [hour]:[minute]; the worker schedules the
+     * following day's when it runs. A 24-hour periodic job was used before, but it counts each day from its own
+     * last run, so the time drifted (it was found due 16 hours later instead of at 08:00).
+     *
+     * [replace] = true when the user turns the feature on or picks a new hour; false at app start, where an
+     * already pending notification must be left alone.
+     */
+    fun schedule(context: Context, hour: Int, minute: Int, replace: Boolean = true) {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(WORK_NAME) // the old periodic job, if an earlier version left one behind
+        wm.enqueueUniqueWork(NEXT_WORK, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, nextRequest(hour, minute))
     }
 
-    fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+    internal fun nextRequest(hour: Int, minute: Int, from: LocalDateTime = LocalDateTime.now()) =
+        OneTimeWorkRequestBuilder<DailyWisdomWorker>()
+            .setInitialDelay(minutesUntil(hour, minute, from), TimeUnit.MINUTES)
+            .setInputData(workDataOf(KEY_HOUR to hour))
+            .build()
+
+    /** Minutes from [from] until the next [hour]:[minute] (tomorrow if that time has passed today). Pure, unit-tested. */
+    fun minutesUntil(hour: Int, minute: Int, from: LocalDateTime): Long {
+        var next = from.toLocalDate().atTime(LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
+        if (!next.isAfter(from)) next = next.plusDays(1)
+        return ChronoUnit.MINUTES.between(from, next).coerceAtLeast(1)
+    }
+
+    /** Called by the worker after a scheduled run: queue tomorrow's, after this one finishes. */
+    internal fun scheduleFollowing(context: Context, hour: Int) {
+        WorkManager.getInstance(context).enqueueUniqueWork(NEXT_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, nextRequest(hour, 0, LocalDateTime.now().plusMinutes(1)))
+    }
+
+    fun cancel(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(NEXT_WORK)
+        wm.cancelUniqueWork(WORK_NAME)
+    }
 
     /** Fires the notification right away; used by the "Send a test notification" button. */
     fun showNow(context: Context) {
@@ -117,7 +144,7 @@ object DailyWisdom {
             putExtra(EXTRA_ROUTE, ROUTE_DAILY)
         }
         val pending = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val body = card.translation?.text ?: card.verse.iast.replace('\n', ' ')
+        val body = card.plainText ?: card.verse.iast.replace('\n', ' ')
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Bhagavad Gita ${card.verse.ref}")
@@ -137,9 +164,12 @@ class DailyWisdomWorker(context: Context, private val params: WorkerParameters) 
     override suspend fun doWork(): Result {
         val app = applicationContext as? SaarathiApp ?: return Result.failure()
         val settings = app.container.settings.current()
-        if (!settings.dailyWisdomEnabled && !DailyWisdom.isForced(params)) return Result.success()
+        val forced = DailyWisdom.isForced(params)
+        if (!settings.dailyWisdomEnabled && !forced) return Result.success()
         val card = DailyWisdom.verseForDate(app.container.scripture) ?: return Result.retry()
         DailyWisdom.notify(applicationContext, card)
+        // a scheduled run (not the test button) queues the next day's, at the hour chosen now
+        if (!forced) DailyWisdom.scheduleFollowing(applicationContext, settings.dailyWisdomHour)
         return Result.success()
     }
 }

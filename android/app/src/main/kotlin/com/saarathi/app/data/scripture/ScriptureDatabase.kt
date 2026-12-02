@@ -105,6 +105,11 @@ class ScriptureDatabase(private val context: Context) {
         buildList { while (c.moveToNext()) add(Translation(c.getString(0), c.getString(1), c.intOrNull(2))) }
     }
 
+    /** Plain-English meaning written for Saarathi (table added in scripture DB version 3). */
+    fun simple(verseId: Int): String? = runCatching {
+        open().rawQuery("SELECT text FROM gita_simple WHERE verse_id = ?", arrayOf(verseId.toString())).use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
+
     fun commentary(verseId: Int): List<Translation> = open().rawQuery("SELECT source_key,text,page FROM gita_commentary WHERE verse_id = ?", arrayOf(verseId.toString())).use { c ->
         buildList { while (c.moveToNext()) add(Translation(c.getString(0), c.getString(1), c.intOrNull(2))) }
     }

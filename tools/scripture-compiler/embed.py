@@ -44,8 +44,9 @@ class Embedder:
         return vec / max(np.linalg.norm(vec), 1e-9)
 
 
-def verse_text(translation: str, themes: str, note: str) -> str:
-    parts = [translation.strip(), themes.replace("_", " ").strip(), note.strip()]
+def verse_text(translation: str, themes: str, note: str, simple: str = "") -> str:
+    # Modern plain English embeds far better with MiniLM than 1922 prose, so it leads when present.
+    parts = [simple.strip() or translation.strip(), themes.replace("_", " ").strip(), note.strip()]
     return ". ".join(p for p in parts if p)
 
 
@@ -55,12 +56,13 @@ def write_embeddings(db_path: Path) -> int:
     db.execute("DELETE FROM gita_embeddings")
     emb = Embedder()
     rows = db.execute(
-        "SELECT v.id, COALESCE(t.text,''), v.themes, v.keywords FROM gita_verses v "
-        "LEFT JOIN gita_translations t ON t.verse_id = v.id AND t.source_key = 'besant1922' ORDER BY v.id"
+        "SELECT v.id, COALESCE(t.text,''), v.themes, v.keywords, COALESCE(s.text,'') FROM gita_verses v "
+        "LEFT JOIN gita_translations t ON t.verse_id = v.id AND t.source_key = 'besant1922' "
+        "LEFT JOIN gita_simple s ON s.verse_id = v.id ORDER BY v.id"
     ).fetchall()
     n = 0
-    for vid, tr, themes, note in rows:
-        text = verse_text(tr, themes or "", note or "")
+    for vid, tr, themes, note, plain in rows:
+        text = verse_text(tr, themes or "", note or "", plain or "")
         if not text:
             continue
         vec = emb.embed(text).astype(np.float32)

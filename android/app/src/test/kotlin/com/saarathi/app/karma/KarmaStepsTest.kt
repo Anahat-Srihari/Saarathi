@@ -41,6 +41,11 @@ class KarmaStepsTest {
         assertTrue(KarmaSteps.extract("One thing:\n1. Sleep.").isEmpty())
     }
 
+    @Test fun italicAsterisksAreRemoved() {
+        val reply = "Try this:\n1. Simply *observe* your thoughts.\n2. Write down _one_ worry.\n3. Take a walk"
+        assertEquals(listOf("Simply observe your thoughts", "Write down one worry", "Take a walk"), KarmaSteps.extract(reply))
+    }
+
     @Test fun listsAreCappedAndCleaned() {
         val long = (1..10).joinToString("\n") { "$it. **Step $it** of the plan." }
         val steps = KarmaSteps.extract(long)

@@ -84,7 +84,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
     fun toggleVerseBookmark(card: ScriptureRepository.VerseCard) = viewModelScope.launch {
         val ref = card.verse.ref
         if (bookmarks.value.any { it.kind == BookmarkKind.VERSE && it.refKey == ref }) container.conversations.removeBookmark(BookmarkKind.VERSE, ref)
-        else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", card.translation?.text?.take(160) ?: card.verse.iast.take(160))
+        else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", card.plainText?.take(160) ?: card.verse.iast.take(160))
     }
 
     fun togglePassageBookmark(p: com.saarathi.app.data.scripture.MbPassage) = viewModelScope.launch {
@@ -141,9 +141,11 @@ fun LibraryScreen(container: AppContainer, onOpenChapter: (Int) -> Unit, onBack:
                         Spacer(Modifier.height(6.dp))
                         Text(p.text.take(700) + if (p.text.length > 700) "…" else "", style = MaterialTheme.typography.bodySmall, color = c.textPrimary)
                         Spacer(Modifier.height(4.dp))
-                        Text("Mahabharata PDF page ${p.page}", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                         val saved = bookmarks.any { it.kind == BookmarkKind.PASSAGE && it.refKey == p.id.toString() }
-                        androidx.compose.material3.TextButton(onClick = { vm.togglePassageBookmark(p) }) { Text(if (saved) "Remove bookmark" else "Bookmark", color = if (saved) c.accent else c.textSecondary) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (p.page > 0) androidx.compose.material3.TextButton(onClick = { onOpenPdf("mahabharata", p.page) }) { Text("Open page ${p.page}", color = c.textSecondary) }
+                            androidx.compose.material3.TextButton(onClick = { vm.togglePassageBookmark(p) }) { Text(if (saved) "Remove bookmark" else "Bookmark", color = if (saved) c.accent else c.textSecondary) }
+                        }
                     }
                 }
                 if (r.verses.isEmpty() && r.passages.isEmpty() && !searching) item { Text("Nothing matched. Try a feeling, a name, or a verse number like 2.47.", color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
@@ -214,7 +216,7 @@ class ReaderViewModel(private val container: AppContainer, private val chapter: 
     fun toggleBookmark(card: ScriptureRepository.VerseCard) = viewModelScope.launch {
         val ref = card.verse.ref
         if (bookmarks.value.any { it.kind == BookmarkKind.VERSE && it.refKey == ref }) container.conversations.removeBookmark(BookmarkKind.VERSE, ref)
-        else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", card.translation?.text?.take(160) ?: card.verse.iast.take(160))
+        else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", card.plainText?.take(160) ?: card.verse.iast.take(160))
     }
 }
 
@@ -294,23 +296,28 @@ fun ReaderScreen(container: AppContainer, chapter: Int, onOpenPdf: (String, Int)
     }
 }
 
-/** Renders one page of a linked PDF with Android's PdfRenderer. Works for any of the three linked sources. */
+/**
+ * Renders one page of a scripture PDF with Android's PdfRenderer. The personal build opens the copies built into the
+ * app; a build without them falls back to the PDFs the user linked in Setup.
+ */
 @Composable
 fun PdfPageScreen(container: AppContainer, source: String, page: Int, onBack: () -> Unit) {
     val c = SaarathiTheme.colors
     val settings by container.settings.settings.collectAsState(initial = null)
     var current by remember(page) { mutableStateOf(page) }
+    var pageCount by remember { mutableStateOf<Int?>(null) }
+    val book = container.bundled.book(source).takeIf { container.bundled.enabled }
     val uriString = when (source) {
         "gita", "shlokas" -> settings?.gitaPdfUri
         "mahabharata" -> settings?.mahabharataPdfUri
         else -> null
     }
-    val label = when (source) { "gita" -> "Bhagavad-gītā As It Is"; "shlokas" -> "Slokas PDF"; else -> "Mahabharata" }
+    val label = book?.label ?: when (source) { "gita" -> "Bhagavad-gītā As It Is"; "shlokas" -> "Slokas PDF"; else -> "Mahabharata" }
 
     Scaffold(containerColor = c.background, topBar = { SaarathiTopBar("$label · page $current", onBack) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (settings == null) return@Column
-            if (uriString.isNullOrBlank()) {
+            if (book == null && settings == null) return@Column
+            if (book == null && uriString.isNullOrBlank()) {
                 Column(Modifier.padding(24.dp)) {
                     Text("This PDF is not linked yet.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                     Spacer(Modifier.height(8.dp))
@@ -318,32 +325,61 @@ fun PdfPageScreen(container: AppContainer, source: String, page: Int, onBack: ()
                 }
                 return@Column
             }
-            val bitmap by produceState<Bitmap?>(initialValue = null, uriString, current) {
-                value = withContext(Dispatchers.IO) { renderPage(container, Uri.parse(uriString), current) }
+            // The built-in book is copied out of the app once, the first time any of its pages is opened.
+            val preparing = remember(book) { book != null && !container.bundled.isReady(book) }
+            // null = still loading; Result.failure = the file is gone or unreadable
+            val rendered by produceState<Result<Bitmap>?>(initialValue = null, book, uriString, current) {
+                value = null
+                value = withContext(Dispatchers.IO) {
+                    val pfd = if (book != null) {
+                        container.bundled.file(book)?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+                    } else runCatching { container.appContext.contentResolver.openFileDescriptor(Uri.parse(uriString), "r") }.getOrNull()
+                    pfd?.let { renderPage(it, current) }?.let { (bmp, count) -> pageCount = count; Result.success(bmp) }
+                        ?: Result.failure(IllegalStateException("unreadable"))
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth().background(c.surface).verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-                val b = bitmap
-                if (b == null) CircularProgressIndicator(Modifier.padding(32.dp), color = c.accent)
-                else Image(b.asImageBitmap(), contentDescription = "Page $current", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                val r = rendered
+                when {
+                    r == null -> Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = c.accent)
+                        if (preparing) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Preparing the book (first time only)…", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                        }
+                    }
+                    r.isSuccess -> Image(r.getOrThrow().asImageBitmap(), contentDescription = "Page $current", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                    else -> Column(Modifier.padding(24.dp)) {
+                        Text("This PDF can't be opened.", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (book != null) "The phone may be low on storage. Free some space and try again."
+                            else "It may have been moved, renamed or deleted from your phone. Open Setup and link the $label PDF again.",
+                            style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+                        )
+                    }
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                OutlinedButton(onClick = { if (current > 1) current-- }) { Text("Previous") }
-                OutlinedButton(onClick = { current++ }) { Text("Next") }
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { if (current > 1) current-- }, enabled = current > 1) { Text("Previous") }
+                pageCount?.let { Text("of $it", style = MaterialTheme.typography.labelMedium, color = c.textSecondary) }
+                OutlinedButton(onClick = { current++ }, enabled = pageCount?.let { current < it } ?: true) { Text("Next") }
             }
         }
     }
 }
 
-private fun renderPage(container: AppContainer, uri: Uri, page: Int): Bitmap? = runCatching {
-    container.appContext.contentResolver.openFileDescriptor(uri, "r")?.use { pfd: ParcelFileDescriptor ->
-        PdfRenderer(pfd).use { renderer ->
+/** Renders [page] (1-based, clamped) at 1400 px wide. Returns the bitmap and the PDF's page count; closes [pfd]. */
+private fun renderPage(pfd: ParcelFileDescriptor, page: Int): Pair<Bitmap, Int>? = runCatching {
+    pfd.use {
+        PdfRenderer(it).use { renderer ->
             val index = (page - 1).coerceIn(0, renderer.pageCount - 1)
             renderer.openPage(index).use { p ->
                 val scale = 1400f / p.width
                 val bmp = Bitmap.createBitmap((p.width * scale).toInt(), (p.height * scale).toInt(), Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(android.graphics.Color.WHITE)
                 p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                bmp
+                bmp to renderer.pageCount
             }
         }
     }

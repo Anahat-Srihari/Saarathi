@@ -46,7 +46,9 @@ Steps and outputs:
 | `fetch_besant.py` | Wikisource (public domain, one-time download) | `work/besant.json` |
 | `parse_gita_edition.py` | Macmillan 1972 scan (text layer + OCR fallback) | `work/gita_edition.json` (page map, translations, purports) |
 | `parse_mahabharata.py` | Ganguli Mahabharata PDF | `work/mb_passages.json` (9.5k attributed passages) |
-| `build_db.py` | all of the above + `verse_tags.json` + `chapters.json` | `android/.../assets/scripture/scripture.db` and `dist/gita_as_it_is_pack.json` |
+| `validate_simple.py` | `work/simple/out_*.json` + `work/simple/edits.json` | `simple_meanings.json` (fails on gaps, archaic words or copied phrasing) |
+| `align_besant.py` | Besant + plain meanings | report of 1922 verses that sit under the wrong Sanskrit verse |
+| `build_db.py` | all of the above + `verse_tags.json` + `chapters.json` + `besant_resegment.py` | `android/.../assets/scripture/scripture.db` and `dist/gita_as_it_is_pack.json` |
 
 After rebuilding the database bump the number in `android/app/src/main/assets/scripture/scripture.version` so
 installed apps replace their copy.
@@ -60,13 +62,25 @@ cd android
 
 The first build downloads Gradle 8.11 and the dependencies and compiles llama.cpp for `arm64-v8a` and `x86_64`
 (x86_64 is only for the emulator; drop it from `saarathi.abis` in `gradle.properties` for a smaller APK). Output:
-`android/app/build/outputs/apk/debug/app-debug.apk`.
+`android/app/build/outputs/apk/debug/app-debug.apk`. The build needs the three PDFs in `scripture-sources/` and the
+edition pack in `dist/` (see section 7); add `-Psaarathi.bundleSources=false` to build without them.
 
-A sideloadable release build (debug-signed; replace the signing config before distributing):
+A release build:
 
 ```powershell
 .\gradlew.bat assembleRelease
 ```
+
+### Signing key (since 0.3.6)
+
+Every build is signed with the owner's key in `F:\Claude CODE\Saarathi-signing\` (`saarathi-release.jks` plus
+`keystore.properties` with its password), kept outside the project and out of git. Debug and release builds use the
+same key, so either installs over the other without losing data. Use `-Psaarathi.signing=<path to keystore.properties>`
+if the folder moves. Without the folder the build falls back to the Android debug key, which cannot install over the
+phone's copy.
+
+Keep a copy of that folder somewhere safe (a pen drive). If it is lost, the next update needs an uninstall, which
+wipes the app's data: back up in Settings first, then restore.
 
 ## 5. Install on a phone
 
@@ -91,15 +105,34 @@ file, and tap **Load model**. The file is copied into app-private storage, so th
 
 Over USB: `adb push models\gemma-3-4b-it-Q4_K_M.gguf /sdcard/Download/`
 
-## 7. Optional: your own Gita edition
+## 7. The three books are built in (since 0.3.5)
 
-`dist/gita_as_it_is_pack.json` was built from your *Bhagavad-gita As It Is* PDF. Copy it to the phone and use
-**Setup → Import edition pack**. Verse cards then prefer that edition's translation, show its page number, and the
-expanded card shows the purport, clearly labelled as commentary. The pack is personal: it is never bundled in the
-APK and should not be redistributed.
+The normal build packs the three PDFs from `scripture-sources/` and `dist/gita_as_it_is_pack.json` into the APK
+(`assets/bundled/`, Gradle task `copyBundledSources`). Nothing has to be linked or imported on the phone:
 
-To open the original page from a card, also **Link Gita PDF** (the Macmillan scan) and **Link Mahabharata PDF** in
-Setup. The app renders pages itself with Android's PdfRenderer; no external viewer is needed.
+* On launch the app imports the As It Is edition pack (once per app version). Verse cards then prefer that edition's
+  translation, show its page number, and the expanded card shows the purport, labelled as commentary.
+* "Open page" on a verse card opens the As It Is page (or the Slokas PDF page if a verse has no As It Is page);
+  "Open page" on a Mahabharata passage in the library search opens the Ganguli PDF. The app renders pages itself with
+  Android's PdfRenderer. The first time a book is opened it is copied to app storage once (the Macmillan scan takes
+  about 15 seconds), which uses about 200 MB more storage.
+* The APK grows to about 340 MB (release).
+
+This build is **personal**: the Macmillan *As It Is* edition is copyrighted and must not be shared. For a copy that
+can be shared, build without the books:
+
+```powershell
+.\gradlew.bat assembleRelease -Psaarathi.bundleSources=false
+```
+
+That build falls back to the old way: **Setup → Link Gita PDF / Link Mahabharata PDF / Import edition pack**.
+
+## 7b. Backups
+
+**Settings → Backup → Back up now** asks for a password (at least 6 characters) and where to save the file
+(`saarathi-backup-<date>.saarathi`). Copy that file to the PC or a pen drive. **Restore** picks the file, asks for the
+password, shows what is inside, and replaces the app's data, then restarts. A forgotten password cannot be recovered.
+The language model is not in the backup; import the .gguf again on a new phone.
 
 ## 8. Driving the phone from the PC
 

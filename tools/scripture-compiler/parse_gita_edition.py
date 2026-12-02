@@ -13,8 +13,10 @@ Tesseract (there are only ~20 of them).
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import pymupdf
@@ -103,6 +105,82 @@ def chapter_map(pages: list[list[str]]) -> list[int]:
     return result
 
 
+def chapter_titles() -> list[str]:
+    """The 18 chapter titles as printed in the edition (they recur as running headers on every page)."""
+    verses = json.loads((WORK / "gita_verses.json").read_text(encoding="utf-8"))
+    seen: list[str] = []
+    for v in verses:
+        t = v.get("chapter_title", "")
+        if t and t not in seen:
+            seen.append(t)
+    return [_fold(t) for t in seen]
+
+
+def _fold(s: str) -> str:
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z]", "", s.lower())
+
+
+def is_running_title(line: str, titles: list[str]) -> bool:
+    f = _fold(line)
+    if len(f) < 12:
+        return False
+    return any(difflib.SequenceMatcher(None, f, t).ratio() >= 0.8 for t in titles)
+
+
+# Names the scan garbles most often, in the edition's own spelling.
+NAMES = ["Kṛṣṇa", "Dhṛtarāṣṭra", "Sañjaya", "Vṛṣṇi", "Hṛṣīkeśa", "Kurukṣetra", "Bhīṣma", "Droṇa", "Pāṇḍu",
+         "Pāṇḍava", "Pāṇḍavas", "Duryodhana", "Yudhiṣṭhira", "Janārdana", "Madhusūdana", "Keśava", "Mādhava",
+         "Vāsudeva", "Govinda", "Acyuta", "Kuntī", "Kaunteya", "Pṛthā", "Pārtha", "Dhanañjaya",
+         "Arjuna", "Viṣṇu", "Nārāyaṇa", "Vedānta", "Gāṇḍīva", "Drupada",
+         # look-alikes: listed so they match themselves instead of being "repaired" into a different name
+         "Bhīma", "Bhīṣmadeva", "Draupadī", "Gosvāmī", "Kṣatriya", "Mahā-Viṣṇu", "Māyāvādī", "Naimiṣāraṇya",
+         "Parīkṣit", "Paraśurāma", "Śaṅkarācārya", "Sāṅkhya", "Śāṇḍilya", "Vaikuṇṭha", "Mahābhārata", "Prabhupāda",
+         "Viśva", "Viśvarūpa"]
+# Deliberately absent: short or ambiguous forms (Kṛpa, Karṇa, Brahmā/Brahman, Bhagavad-gītā) that pulled in
+# garbled Kṛṣṇas, the word "karma", or correct spellings.
+_NAME_FOLD = {_fold(n): n for n in NAMES}
+REPLACEMENTS: dict[tuple[str, str], int] = {}
+
+
+def repair_ocr(text: str) -> str:
+    """Fix the scan's most common errors: garbled proper names and the vocative "O" read as zero."""
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)   # invisible control characters from the scan
+    text = re.sub(r"(?<![\w.])0\s+(?=[A-Za-zĀ-žṚ-ẓ])", "O ", text)
+    out = []
+    for tok in text.split(" "):
+        m = re.fullmatch(r"([\"'(\[]*)(.+?)([\"')\].,;:!?]*)", tok)
+        if not m:
+            out.append(tok); continue
+        lead, core, trail = m.groups()
+        # keep endings: "Arjuna's", "Duryodhana-the", "Vasudeva-(lit." repair only the name part
+        sm = re.fullmatch(r"(.+?)('s|-[a-z(].*)", core)
+        if sm:
+            core, trail = sm.group(1), sm.group(2) + trail
+        # very short Kṛṣṇa garbles ("Krva", "Krpa", "Krsa") are too short for fuzzy matching
+        if re.fullmatch(r"Kr[a-zA-Z]{1,3}a", core) and core not in ("Kripa",):
+            REPLACEMENTS[(core, "Kṛṣṇa")] = REPLACEMENTS.get((core, "Kṛṣṇa"), 0) + 1
+            out.append(lead + "Kṛṣṇa" + trail)
+            continue
+        odd = re.search(r"[^A-Za-zāīūṛṝḷṅñṭḍṇśṣḥṁĀĪŪṚṢŚṬḌṆ'\-]", core) or re.search(r"[a-z][A-Z]", core)
+        if core[:1].isupper() and 4 <= len(core) <= 14 and not core.isupper():
+            f = _fold(core)
+            best, score = None, 0.0
+            for nf, name in _NAME_FOLD.items():
+                r = difflib.SequenceMatcher(None, f, nf).ratio()
+                if r > score:
+                    best, score = name, r
+            # garbled tokens (symbols or a capital in the middle) need a loose match; clean-looking ones a close one
+            needed = 0.6 if odd else 0.78
+            long_enough = len(f) >= (5 if odd else 6)
+            if best and core != best and score >= needed and f[:2] == _fold(best)[:2] and long_enough:
+                REPLACEMENTS[(core, best)] = REPLACEMENTS.get((core, best), 0) + 1
+                core = best
+        out.append(lead + core + trail)
+    return " ".join(out)
+
+
 def main() -> None:
     doc = pymupdf.open(SRC)
     pages = [page_lines(doc, i) for i in range(doc.page_count)]
@@ -119,10 +197,13 @@ def main() -> None:
     def flush():
         nonlocal cur, trans_lines, purp_lines, mode
         if cur is not None:
-            cur["translation"] = join_lines(trans_lines)
-            cur["purport"] = join_lines(purp_lines)
+            cur["translation"] = repair_ocr(join_lines(trans_lines))
+            cur["purport"] = repair_ocr(join_lines(purp_lines))
             records.append(cur)
         cur = None; trans_lines = []; purp_lines = []; mode = ""
+
+    titles = chapter_titles()
+    bare_heading = False   # saw "TEXT"/"TEXTS" alone; the number (if the scan kept it) is on the next line
 
     for pno, lines in enumerate(pages):
         if chapters[pno] != chapter:
@@ -134,6 +215,20 @@ def main() -> None:
         for s in lines:
             if not s:
                 continue
+            if s in ("TEXT", "TEXTS"):
+                bare_heading = True
+                continue
+            if bare_heading:
+                bare_heading = False
+                num = re.fullmatch(r"(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?", s)
+                if num:
+                    s = f"TEXT {num.group(1)}" + (f"-{num.group(2)}" if num.group(2) else "")
+                elif chapter >= 1:
+                    # the scan lost the number: this heading opens the verse that is due
+                    flush()
+                    cur = {"chapter": chapter, "verse_start": expected_next, "verse_end": expected_next, "page": pno + 1}
+                    expected_next += 1
+                    continue
             # OCR often renders "TEXT 11" as "TEXT I1", "TEXT ll" or "TEXT 1 1"; normalise before matching
             if re.match(r"^TEXTS?\s", s):
                 tail = s[4:] if s.startswith("TEXT ") else s[5:] if s.startswith("TEXTS") else s[4:]
@@ -154,7 +249,14 @@ def main() -> None:
                 continue
             up = s.upper().replace(" ", "")
             if up == "TRANSLATION":
+                if mode == "purport" and trans_lines and purp_lines:
+                    # a second TRANSLATION after a purport: the scan dropped this verse's TEXT heading entirely
+                    flush()
+                    cur = {"chapter": chapter, "verse_start": expected_next, "verse_end": expected_next, "page": pno + 1}
+                    expected_next += 1
                 mode = "translation"; continue
+            if is_running_title(s, titles):
+                continue
             if up == "PURPORT":
                 mode = "purport"; continue
             if re.match(r"^(Text\s+\d+\]|\d+\s*$)", s) or "Bhagavad-gita As It Is" in s or HEADER_CH_RE.search(s):
@@ -164,6 +266,26 @@ def main() -> None:
             elif mode == "purport":
                 purp_lines.append(s)
     flush()
+
+    # The chapter detector can start a chapter a few pages late (at its first "[Ch. N" running header), so the
+    # opening verses land at the end of the previous chapter. Move such overflow to the next chapter.
+    for ch in range(1, 18):
+        limit = VERSES_PER_CHAPTER[ch]
+        overflow = [r for r in records if r["chapter"] == ch and r["verse_start"] > limit]
+        if not overflow:
+            continue
+        present = {r["verse_start"] for r in records if r["chapter"] == ch + 1}
+        for k, r in enumerate(sorted(overflow, key=lambda r: r["verse_start"]), start=1):
+            if k in present:
+                records.remove(r)          # cannot place it safely; drop rather than guess
+                continue
+            span = r["verse_end"] - r["verse_start"]
+            r["chapter"], r["verse_start"], r["verse_end"] = ch + 1, k, k + span
+        print(f"moved {len(overflow)} overflow record(s) from chapter {ch} to chapter {ch + 1}")
+    records.sort(key=lambda r: (r["chapter"], r["verse_start"]))
+    (WORK / "ocr_name_repairs.json").write_text(json.dumps(
+        sorted(([a, b, n] for (a, b), n in REPLACEMENTS.items()), key=lambda x: (x[1], -x[2])), ensure_ascii=False, indent=0), encoding="utf-8")
+    print(f"name repairs: {sum(REPLACEMENTS.values())} tokens, {len(REPLACEMENTS)} distinct (see work/ocr_name_repairs.json)")
 
     WORK.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(records, ensure_ascii=False, indent=1), encoding="utf-8")

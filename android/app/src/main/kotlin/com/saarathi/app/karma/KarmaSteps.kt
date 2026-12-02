@@ -58,6 +58,8 @@ object KarmaSteps {
 
     private fun clean(s: String): String {
         var t = s.trim().replace(Regex("""\*\*|__"""), "").trim()
+        // single-asterisk or underscore italics: "*observe*" -> "observe"
+        t = t.replace(Regex("""(?<![\w*])[*_](?!\s)([^*_\n]+?)(?<!\s)[*_](?![\w*])"""), "$1").replace("*", "").trim()
         t = t.trimEnd('.', ';', ',').trim()
         if (t.length > MAX_STEP_CHARS) t = t.take(MAX_STEP_CHARS - 1).trimEnd() + "…"
         return t

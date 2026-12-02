@@ -1,7 +1,6 @@
 package com.saarathi.app
 
 import android.app.Application
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
 class SaarathiApp : Application() {
     lateinit var container: AppContainer
@@ -9,7 +8,6 @@ class SaarathiApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        PDFBoxResourceLoader.init(applicationContext)
         container = AppContainer(this)
     }
 }

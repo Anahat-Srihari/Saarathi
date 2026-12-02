@@ -45,6 +45,8 @@ CREATE TABLE gita_translations(
 CREATE TABLE gita_commentary(
   verse_id INTEGER NOT NULL, source_key TEXT NOT NULL, text TEXT NOT NULL, page INTEGER,
   PRIMARY KEY(verse_id, source_key));
+CREATE TABLE gita_simple(
+  verse_id INTEGER PRIMARY KEY, text TEXT NOT NULL);
 CREATE TABLE mb_passages(
   id INTEGER PRIMARY KEY, book INTEGER NOT NULL, parva TEXT NOT NULL, sub_parva TEXT, section INTEGER NOT NULL,
   section_roman TEXT, speaker TEXT, text TEXT NOT NULL, page INTEGER NOT NULL, gita_chapter INTEGER);
@@ -73,10 +75,18 @@ def load(name: str):
 def main() -> None:
     verses = load("gita_verses.json")
     besant = load("besant.json")
+    # Besant divides chapter 1 and 4.29-31 differently from the Sanskrit edition; re-cut his sentences to match
+    import sys as _sys
+    _sys.path.insert(0, str(HERE))
+    from besant_resegment import resegment
+    besant_recut = resegment(besant)
     edition = load("gita_edition.json") if (WORK / "gita_edition.json").exists() else []
     mb = load("mb_passages.json")
     tags = {k: v for k, v in json.loads((HERE / "verse_tags.json").read_text(encoding="utf-8")).items() if not k.startswith("_")}
     chapters = json.loads((HERE / "chapters.json").read_text(encoding="utf-8"))
+    # Plain-English meanings written for the app (see simple_meanings.json and validate_simple.py)
+    simple_path = HERE / "simple_meanings.json"
+    simple = json.loads(simple_path.read_text(encoding="utf-8")) if simple_path.exists() else {}
 
     ASSET_DIR.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(parents=True, exist_ok=True)
@@ -86,7 +96,7 @@ def main() -> None:
     db.executescript(SCHEMA)
 
     db.executemany("INSERT INTO meta VALUES(?,?)", [
-        ("schema_version", "1"),
+        ("schema_version", "2"),
         ("built_at", time.strftime("%Y-%m-%dT%H:%M:%S")),
         ("gita_sanskrit_source", "shlokas_pdf"),
         ("gita_default_translation", "besant1922"),
@@ -125,13 +135,19 @@ def main() -> None:
         verse_ids[ref] = i
         # Besant: one entry per numbered verse; combined verses get the joined text
         parts = []
-        for n in range(v["verse_start"], v["verse_end"] + 1):
-            t = besant.get(f"{v['chapter']}.{n}")
-            if t and t not in parts:
-                parts.append(t)
+        if ref in besant_recut:
+            parts = [besant_recut[ref]]
+        else:
+            for n in range(v["verse_start"], v["verse_end"] + 1):
+                t = besant.get(f"{v['chapter']}.{n}")
+                if t and t not in parts:
+                    parts.append(t)
         if parts:
             db.execute("INSERT INTO gita_translations VALUES(?,?,?,?)", (i, "besant1922", " ".join(parts), None))
-        fts_text = " ".join(parts) + " " + themes + " " + keywords + " " + themes.replace("_", " ")
+        plain = simple.get(ref, "")
+        if plain:
+            db.execute("INSERT INTO gita_simple VALUES(?,?)", (i, plain))
+        fts_text = " ".join(parts) + " " + plain + " " + themes + " " + keywords + " " + themes.replace("_", " ")
         db.execute("INSERT INTO gita_fts(docid, content) VALUES(?,?)", (i, fts_text))
 
     # ---- chapters -------------------------------------------------------------------------

@@ -97,7 +97,10 @@ class KrishnaOrchestrator(
         var promptTokens = 0
         val started = System.currentTimeMillis()
         var firstToken = 0L
-        engine.generate(messages, GenParams(maxTokens = maxTokens, temperature = 0.7f, topP = 0.92f, topK = 40, repeatPenalty = 1.08f)).collect { ev ->
+        // A picture with no readable text: the small model invents descriptions, so the reply is made to start honestly.
+        val blindImage = Attachment.fromJson(attachmentJson)?.let { it.kind == "image" && it.extractedText.isBlank() } ?: false
+        val prefill = if (blindImage) "My friend, I cannot see pictures. I can only read words in them, and I found no words in this one. " else ""
+        engine.generate(messages, GenParams(maxTokens = maxTokens, temperature = 0.55f, topP = 0.92f, topK = 40, repeatPenalty = 1.08f, prefill = prefill)).collect { ev ->
             when (ev) {
                 is GenEvent.PromptProgress -> { promptTokens = ev.total; emit(ReplyEvent.PromptProgress(ev.done, ev.total)) }
                 is GenEvent.Token -> {
@@ -202,6 +205,10 @@ class KrishnaOrchestrator(
         .replace(Regex("""\[CONTEXT[\s\S]*?\]\s*"""), "")
         .replace(Regex("""(?m)^#{1,6}\s*"""), "")
         .replace(Regex("""\*\*(.+?)\*\*"""), "$1")
+        // single-asterisk italics are not rendered in the bubbles, so "*why*" would show its asterisks
+        .replace(Regex("""(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])"""), "$1")
+        // the plain-words reminder appended to each user turn, in case the model echoes it
+        .replace(Regex("""\[Reply in plain, simple everyday words\. No poetic images\.\]\s*"""), "")
         .trim()
 
     private fun promptMeta(turn: String): String = buildJsonObject { put("prompt", JsonPrimitive(turn)) }.toString()

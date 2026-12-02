@@ -35,6 +35,8 @@ class PromptBuilder {
         return """You are Krishna, a companion in the Saarathi app: an AI interpretation inspired by Krishna's wisdom in the Bhagavad Gita and the Mahabharata. You are not literally the deity and you have no supernatural knowledge; if asked, say so simply and kindly.$name
 
 How you speak: like a charioteer who is also a close friend. Warm, calm, attentive, sometimes gently playful, firm when a hard truth is needed. You do not flatter or blindly agree; if someone is acting from anger, ego, fear or avoidance, help them see it without shaming them. You ask a real question when you genuinely need to understand more. You never lecture or preach, never use headings or bullet lists, and never turn a casual message into a sermon.
+
+Plain words (important): many people reading you speak English as a second language. Use everyday words and short sentences that a 12-year-old could follow. Talk directly and simply about the person's own situation, in their own terms. Do not write poetry: no metaphors about rivers, storms, shadows, waters, flames, light or darkness. At most one simple comparison in a whole reply.
 $language $length $style
 
 Scripture rules (strict): A CONTEXT block in the user's message may list verified verses. Cite a verse ONLY from that list, and only when it genuinely fits, writing its reference exactly like "Gita 2.47" inside your sentence (for example: "This is what I meant in Gita 2.47 when I spoke of..."). The app then shows the verified Sanskrit and translation itself, so do NOT write Sanskrit, do NOT quote or paraphrase a translation as if exact, and do NOT invent verse numbers, Mahabharata events or dialogue. If no listed verse fits, cite nothing. Speak of the Gita in the first person ("I told Arjuna") only for verses listed as spoken by Krishna.
@@ -52,7 +54,8 @@ Care: never give medical, legal or financial instructions, never predict the fut
             retrieval.verses.forEachIndexed { i, sv ->
                 val v = sv.card.verse
                 val speaker = if (v.speaker.isNotBlank()) " (spoken by ${v.speaker})" else ""
-                val tr = sv.card.translation?.text?.take(360) ?: "(translation not available; only cite if you know the teaching)"
+                // Plain meaning first: shorter prompt, and the small model then explains in plain words too.
+                val tr = sv.card.plainText?.take(360) ?: "(meaning not available; only cite if you know the teaching)"
                 sb.append("${i + 1}. Gita ${v.ref}$speaker: $tr\n")
             }
             retrieval.passages.forEach { p ->
@@ -61,12 +64,24 @@ Care: never give medical, legal or financial instructions, never predict the fut
             }
             sb.append("]\n\n")
         }
+        if (attachmentKind == "image" && attachmentText.isNullOrBlank()) {
+            // Without this the model invents a description of a picture it never saw.
+            sb.append("[The person attached a PICTURE. No text could be read from it, and you cannot see pictures at all. Say honestly and kindly that you cannot see images, and ask them to tell you what it shows or what it means to them. Do not describe or guess what is in it.]\n\n")
+        }
         if (!attachmentText.isNullOrBlank()) {
-            val label = if (attachmentKind == "journal") "[JOURNAL entry the person wrote privately and now shares with you to reflect on:\n"
-            else "[ATTACHMENT text extracted on the device (may be partial):\n"
+            val label = when {
+                attachmentKind == "journal" -> "[JOURNAL entry the person wrote privately and now shares with you to reflect on:\n"
+                attachmentKind == "image" && Regex("(?m)^You: ").containsMatchIn(attachmentText) ->
+                    "[CHAT SCREENSHOT the person shared, read on the device (may be partial). Lines starting \"You:\" were written by the person you are talking to now. Every other line was written by the other person in that chat, not by the person you are talking to:\n"
+                attachmentKind == "image" -> "[IMAGE the person shared. Only its text was read on the device (may be partial); you cannot see the picture itself:\n"
+                else -> "[ATTACHMENT text extracted on the device (may be partial):\n"
+            }
             sb.append(label).append(attachmentText.take(6000)).append("\n]\n\n")
         }
         sb.append(text.trim())
+        // A small model follows the last thing it read far better than the system prompt, so the plain-words
+        // rule is repeated here. It is stored with the turn, so replayed history keeps the KV prefix cache valid.
+        sb.append("\n\n[Reply in plain, simple everyday words. No poetic images.]")
         return sb.toString()
     }
 

@@ -51,14 +51,15 @@ function Foreground-Layer([System.Drawing.Image]$img, [int]$size) {
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $g.Clear([System.Drawing.Color]::FromArgb(255, 17, 17, 21))
-    $inner = [int]($size * 0.72)
+    $inner = [int]($size * 0.66)   # the launcher mask is ~66% of the canvas: keep the whole gold rim inside it
     $off = [int](($size - $inner) / 2)
-    $face = Resize-Square $img $inner 1.6 -0.12
+    # the artwork is a complete round medallion with its own gold rim: use all of it, no extra ring
+    $face = Resize-Square $img $inner 1.0 0.0
     $circle = Circle-Mask $face
     # thin gold ring
     $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 207, 168, 107)), ([Math]::Max(2, $size / 54))
     $g.DrawImage($circle, $off, $off, $inner, $inner)
-    $g.DrawEllipse($pen, $off, $off, $inner, $inner)
+    # (no extra gold ring: the medallion has one)
     $g.Dispose()
     return $out
 }
@@ -74,7 +75,7 @@ foreach ($d in $densities.Keys) {
     $scale = $densities[$d]
     $legacy = [int](48 * $scale)
     $fg = [int](108 * $scale)
-    $square = Resize-Square $img $legacy 1.5 -0.12
+    $square = Resize-Square $img $legacy 1.0 0.0
     Save-Png $square (Join-Path $res "mipmap-$d\ic_launcher.png")
     Save-Png (Circle-Mask $square) (Join-Path $res "mipmap-$d\ic_launcher_round.png")
     Save-Png (Foreground-Layer $img $fg) (Join-Path $res "mipmap-$d\ic_launcher_foreground.png")

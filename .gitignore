@@ -18,3 +18,12 @@ scripture-sources/*.pdf
 tools/scripture-compiler/work/
 tools/scripture-compiler/.venv/
 __pycache__/
+
+# Personal build inputs: the As It Is edition pack is copyrighted text and must never be public
+dist/
+
+# Signing keys and personal backups never go in the repository
+*.jks
+*.keystore
+keystore.properties
+backups/

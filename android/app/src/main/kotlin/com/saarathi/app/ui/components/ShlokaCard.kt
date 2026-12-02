@@ -1,5 +1,7 @@
 package com.saarathi.app.ui.components
 
+import com.saarathi.app.BuildConfig
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,19 +83,48 @@ fun ShlokaCard(
             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = c.textSecondary)
         }
         Spacer(Modifier.height(10.dp))
-        Text(v.devanagari, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp), color = c.textPrimary)
-        Spacer(Modifier.height(6.dp))
-        Text(v.iast, style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.textSecondary)
-        Spacer(Modifier.height(10.dp))
-        if (card.translation != null) {
-            Text(card.translation.text, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+        if (card.simple != null) {
+            // The plain meaning leads: it is what most readers need. It is an explanation, so it is labelled as one.
+            Text("In simple words", style = MaterialTheme.typography.labelMedium, color = c.gold, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            Text(card.translationLabel + (card.translation.page?.let { " · page $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-        } else {
-            Text("No verified translation is available for this verse in the installed editions.", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.textSecondary)
+            Text(card.simple, style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+            Spacer(Modifier.height(12.dp))
+        }
+        Text(v.devanagari, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp), color = c.textPrimary.copy(alpha = 0.92f))
+        if (card.simple == null) {
+            // No plain meaning installed (older database): fall back to the original layout.
+            Spacer(Modifier.height(6.dp))
+            Text(v.iast, style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.textSecondary)
+            Spacer(Modifier.height(10.dp))
+            if (card.translation != null) {
+                Text(card.translation.text, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+                Spacer(Modifier.height(4.dp))
+                Text(card.translationLabel + (card.translation.page?.let { " · page $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+            } else {
+                Text("No verified translation is available for this verse in the installed editions.", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.textSecondary)
+            }
+        } else if (!expanded) {
+            Spacer(Modifier.height(6.dp))
+            Text("Tap to see the exact translation", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
         }
         AnimatedVisibility(visible = expanded) {
             Column {
+                if (card.simple != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(v.iast, style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.textSecondary)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Exact translation", style = MaterialTheme.typography.labelMedium, color = c.gold, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    if (card.translation != null) {
+                        Text(card.translation.text, style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+                        Spacer(Modifier.height(4.dp))
+                        Text(card.translationLabel + (card.translation.page?.let { " · page $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                    } else {
+                        Text("No verified translation is available for this verse in the installed editions.", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = c.textSecondary)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("\"In simple words\" is a plain-English explanation written for Saarathi from the verse and its translations. The Sanskrit and the exact translation above are the scripture itself.", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                }
                 if (card.otherTranslations.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     for (t in card.otherTranslations) {
@@ -119,23 +150,31 @@ fun ShlokaCard(
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = {
-                val text = "Bhagavad Gita ${v.ref}\n${v.devanagari}\n${v.iast}\n\n${card.translation?.text ?: ""}\n(${card.translationLabel})"
+                val simple = card.simple?.let { "\n\nIn simple words: $it" } ?: ""
+                val text = "Bhagavad Gita ${v.ref}\n${v.devanagari}\n${v.iast}$simple\n\n${card.translation?.text ?: ""}\n(${card.translationLabel})"
                 clipboard.setText(AnnotatedString(text))
             }) { Icon(Icons.Default.ContentCopy, contentDescription = "Copy verse", tint = c.textSecondary) }
             IconButton(onClick = onBookmark) {
                 Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "Bookmark verse", tint = if (bookmarked) c.accent else c.textSecondary)
             }
             if (onOpenPdf != null) {
+                // The As It Is page first. A Slokas page is only used when the Slokas PDF itself is built in: with a
+                // linked PDF (the full As It Is book) that number would open the wrong page.
                 val editionPage = card.translation?.takeIf { it.sourceKey == "as_it_is" }?.page ?: v.pageEdition
                 val target = when {
                     editionPage != null -> "gita" to editionPage
-                    v.pageShlokas != null -> "shlokas" to v.pageShlokas
+                    BuildConfig.BUNDLED_SOURCES && v.pageShlokas != null -> "shlokas" to v.pageShlokas
                     else -> null
                 }
                 if (target != null) {
-                    IconButton(onClick = { onOpenPdf(target.first, target.second) }) { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Open in PDF", tint = c.textSecondary) }
-                    Spacer(Modifier.width(2.dp))
-                    Text("Open page", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                    Row(
+                        Modifier.clip(RoundedCornerShape(20.dp)).clickable { onOpenPdf(target.first, target.second) }.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = c.textSecondary)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open page ${target.second}", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                    }
                 }
             }
         }

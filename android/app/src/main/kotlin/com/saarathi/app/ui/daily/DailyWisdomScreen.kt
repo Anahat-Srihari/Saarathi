@@ -62,13 +62,14 @@ fun DailyWisdomScreen(container: AppContainer, onOpenPdf: (String, Int) -> Unit,
                 current == null -> Text("The scripture library is not available yet.", color = c.textSecondary)
                 else -> {
                     ShlokaCard(
-                        current, initiallyExpanded = true,
+                        // collapsed: the plain meaning and the Sanskrit; the exact translation is one tap away
+                        current, initiallyExpanded = false,
                         bookmarked = bookmarks.any { it.kind == BookmarkKind.VERSE && it.refKey == current.verse.ref },
                         onBookmark = {
                             scope.launch {
                                 val ref = current.verse.ref
                                 if (bookmarks.any { it.kind == BookmarkKind.VERSE && it.refKey == ref }) container.conversations.removeBookmark(BookmarkKind.VERSE, ref)
-                                else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", current.translation?.text?.take(160) ?: current.verse.iast.take(160))
+                                else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", current.plainText?.take(160) ?: current.verse.iast.take(160))
                             }
                         },
                         onOpenPdf = onOpenPdf,

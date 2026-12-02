@@ -123,6 +123,7 @@ fun SettingsScreen(container: AppContainer, appVm: AppViewModel, onOpenDiagnosti
                 Spacer(Modifier.height(6.dp))
                 Text("Saarathi has no internet permission. Nothing you type ever leaves this phone.", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
             }
+            BackupSection(container)
             SectionCard {
                 SectionTitle("Model")
                 val state by appVm.modelState.collectAsState()
@@ -156,8 +157,19 @@ fun SettingsScreen(container: AppContainer, appVm: AppViewModel, onOpenDiagnosti
                         } else { DailyWisdom.cancel(context); update { it.copy(dailyWisdomEnabled = false) } }
                     })
                 }
-                Text("Time: %02d:00".format(s.dailyWisdomHour), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
-                Slider(value = s.dailyWisdomHour.toFloat(), onValueChange = { v -> update { it.copy(dailyWisdomHour = v.toInt()) } }, onValueChangeFinished = { if (s.dailyWisdomEnabled) DailyWisdom.schedule(context, s.dailyWisdomHour, 0) }, valueRange = 4f..22f, steps = 17)
+                // the slider keeps its own value while dragging, so the schedule uses the hour the user let go at
+                var hourDraft by remember(s.dailyWisdomHour) { mutableStateOf(s.dailyWisdomHour) }
+                Text("Time: %02d:00".format(hourDraft), style = MaterialTheme.typography.labelLarge, color = c.textSecondary)
+                Slider(
+                    value = hourDraft.toFloat(),
+                    onValueChange = { v -> hourDraft = Math.round(v) },
+                    onValueChangeFinished = {
+                        val h = hourDraft
+                        update { it.copy(dailyWisdomHour = h) }
+                        if (s.dailyWisdomEnabled) DailyWisdom.schedule(context, h, 0)
+                    },
+                    valueRange = 4f..22f, steps = 17,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onOpenDaily) { Text("Today's verse") }
                     OutlinedButton(onClick = { if (DailyWisdom.canNotify(context)) DailyWisdom.showNow(context) else if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Send test notification") }

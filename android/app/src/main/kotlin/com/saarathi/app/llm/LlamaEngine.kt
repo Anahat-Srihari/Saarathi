@@ -27,6 +27,8 @@ data class GenParams(
     val topK: Int = 40,
     val repeatPenalty: Float = 1.08f,
     val stops: List<String> = emptyList(),
+    /** Text the reply is forced to start with; the model continues from it. Emitted as the first token. */
+    val prefill: String = "",
 )
 
 sealed class GenEvent {
@@ -113,7 +115,8 @@ class LlamaEngine {
         val job = launch(dispatcher) {
             val scope = this
             try {
-                val prompt = LlamaNative.applyChatTemplate(h, messages.map { it.role }.toTypedArray(), messages.map { it.content }.toTypedArray(), true)
+                val prompt = LlamaNative.applyChatTemplate(h, messages.map { it.role }.toTypedArray(), messages.map { it.content }.toTypedArray(), true) + params.prefill
+                if (params.prefill.isNotEmpty()) trySend(GenEvent.Token(params.prefill))
                 var stopped = false
                 val n = LlamaNative.generate(h, prompt, params.maxTokens, params.temperature, params.topP, params.topK, params.repeatPenalty,
                     params.stops.toTypedArray(), object : TokenCallback {

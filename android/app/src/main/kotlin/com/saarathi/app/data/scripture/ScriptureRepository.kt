@@ -15,7 +15,12 @@ class ScriptureRepository(private val db: ScriptureDatabase) {
         val otherTranslations: List<Translation>,
         val commentary: Translation?,
         val chapterTitle: String,
+        /** Plain-English meaning written for the app; an explanation, not a translation. */
+        val simple: String? = null,
     ) {
+        /** What to show when only one line of English fits: the plain meaning first, the translation as fallback. */
+        val plainText: String? get() = simple ?: translation?.text
+
         val translationLabel: String get() = when (translation?.sourceKey) {
             "as_it_is" -> "Translation: Bhagavad-gītā As It Is (your imported edition)"
             "besant1922" -> "Translation: Annie Besant, 1922 (public domain)"
@@ -40,7 +45,7 @@ class ScriptureRepository(private val db: ScriptureDatabase) {
             ?: translations.firstOrNull()
         val commentary = db.commentary(verse.id).firstOrNull()
         val chapterTitle = chapters().firstOrNull { it.chapter == verse.chapter }?.title ?: ""
-        return VerseCard(verse, preferred, translations.filter { it !== preferred }, commentary, chapterTitle)
+        return VerseCard(verse, preferred, translations.filter { it !== preferred }, commentary, chapterTitle, db.simple(verse.id))
     }
 
     suspend fun verseExists(chapter: Int, verse: Int): GitaVerse? = withContext(Dispatchers.IO) { db.verseAt(chapter, verse) }

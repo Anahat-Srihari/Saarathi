@@ -26,8 +26,12 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     init {
         viewModelScope.launch {
             container.conversations.markInterrupted()
+            // Built-in As It Is translations: imported once per app version, before the first reply needs them.
+            runCatching { container.bundled.ensureEditionPack(container.scripture) }
+                .onSuccess { r -> if (r != null) container.settings.update { it.copy(editionPackImported = true) } }
             val s = container.settings.settings.first()
-            if (s.dailyWisdomEnabled) com.saarathi.app.daily.DailyWisdom.schedule(container.appContext, s.dailyWisdomHour, 0)
+            // keep an already pending notification; only create one if none is queued
+            if (s.dailyWisdomEnabled) com.saarathi.app.daily.DailyWisdom.schedule(container.appContext, s.dailyWisdomHour, 0, replace = false)
             if (!autoLoadAttempted && s.modelFileName.isNotBlank()) {
                 autoLoadAttempted = true
                 loadSelectedModel(s)

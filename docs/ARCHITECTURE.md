@@ -32,11 +32,12 @@
 | `data.prefs` | DataStore-backed `UserSettings` (theme, language, lengths, model, linked PDFs, memory flag) |
 | `data.db` | Room (schema v2): conversations, messages (with verified citation JSON), bookmarks, memories, journal entries, Karma Steps, verse reads |
 | `karma`, `compass`, `journey` | Pure Phase 3 logic: list-of-steps extraction, Decision Compass composition, journey progress and reflection prompts |
-| `data.scripture` | `ScriptureDatabase` (raw SQLite over the bundled `scripture.db`, FTS4) and `ScriptureRepository` (translation preference, verse cards, edition pack import) |
+| `data.scripture` | `ScriptureDatabase` (raw SQLite over the bundled `scripture.db`, FTS4), `ScriptureRepository` (translation preference, verse cards, edition pack import) and `BundledSources` (the PDFs and edition pack built into the personal APK: copies a PDF to app storage on first open, imports the pack on launch) |
 | `data.model` | GGUF model files in app storage, device/RAM report, CPU feature check |
 | `llm` | `LlamaNative` JNI surface, `LlamaEngine` (single native thread, streaming `Flow`) |
 | `rag` | `Lexicon`, `QueryAnalyzer`, `Retriever`, `PromptBuilder`, `KrishnaOrchestrator` |
-| `ingest` | `AttachmentProcessor`: ML Kit OCR (Latin + Devanagari), PdfBox text extraction, text files |
+| `ingest` | `AttachmentProcessor`: ML Kit OCR (Latin + Devanagari; chat screenshots written as "Them:"/"You:" lines), text files. PDF attachments were removed in 0.3.4 |
+| `backup` | `BackupCrypto` (password-locked envelope: PBKDF2-HMAC-SHA256 210k rounds → AES-256-GCM, header bound as associated data) and `BackupManager` (zip of `saarathi.db` after a WAL checkpoint + personal settings + manifest; restore stages and checks the file, swaps the database, restarts the app) |
 | `ui` | Compose screens: splash, onboarding, setup, chat, history, library, reader, PDF page, saved, settings, diagnostics, daily wisdom, journal, Karma Steps, Decision Compass, Gita journey |
 
 ## Scripture database (`scripture.db`)
@@ -50,7 +51,8 @@
 | `gita_commentary` | Purports from the imported edition only |
 | `mb_passages` | 9.5k Ganguli paragraphs with book, parva, section, speaker, page, Gita chapter marker |
 | `gita_fts`, `mb_fts` | FTS4 (unicode61) over translations + notes and over passages |
-| `gita_embeddings` | 384-float MiniLM vector per verse (translation + themes + note), used for cosine re-ranking |
+| `gita_simple` | Plain-English meaning per verse record, shown first on cards, in Daily Wisdom and in the AI's context |
+| `gita_embeddings` | 384-float MiniLM vector per verse (plain meaning + themes + note), used for cosine re-ranking |
 
 Devanagari is generated from the IAST of the "Slokas Only" PDF with the `indic_transliteration` library after joining
 sandhi-bound words; the Macmillan scan's Devanagari is never OCR'd because the error rate would be unacceptable.
@@ -65,8 +67,8 @@ HuggingFace BERT tokenizer) and compared against the precomputed verse vectors l
 ## Daily Wisdom
 
 `daily/DailyWisdom.kt` picks the verse of the day from verses with weight >= 0.8 using the epoch day and a fixed
-stride, so every phone shows the same verse without any server. A WorkManager periodic worker posts a local
-notification at the user's hour; tapping it opens the `daily` route through `AppContainer.pendingRoute`.
+stride, so every phone shows the same verse without any server. A WorkManager one-time job posts a local
+notification at the user's hour and queues the next day's; tapping it opens the `daily` route through `AppContainer.pendingRoute`.
 
 ## Citation verification
 

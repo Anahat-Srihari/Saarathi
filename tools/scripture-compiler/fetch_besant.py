@@ -39,26 +39,67 @@ def fetch(n: int) -> str:
     return doc
 
 
+NUMBER_RE = re.compile(r"^(.*?)\s*\((\d+)(?:\s*[-–,]\s*(\d+))?\)?\s*$")
+
+
+def _clean(body: str) -> str:
+    body = re.sub(r"\s+([,.;:!?])", r"\1", body.strip())
+    # leftovers of a broken verse number such as "… is of darkness. 32)"
+    return re.sub(r"\s*\(?\s*\d{1,2}\s*\)\s*$", "", body).strip()
+
+
 def parse_chapter(doc: str) -> dict[int, str]:
+    """Assign verse paragraphs to numbers in sequence.
+
+    The Wikisource text has typos in its own verse numbers ("(20)" printed for 17.19, "(15)" for 18.14),
+    numbers without the closing bracket ("(42"), and a few verses with no number at all (10.31, 11.8).
+    Trusting each number on its own pushed text onto the wrong verse, so paragraphs are walked in order:
+    an unnumbered verse paragraph fills the gap before the next number, and a number that repeats on the
+    following paragraph belongs to the verse that is due.
+    """
     soup = BeautifulSoup(doc, "html.parser")
-    verses: dict[int, str] = {}
+    paras: list[tuple[str, int | None, int | None]] = []
     for p in soup.find_all("p"):
-        # skip Sanskrit blocks
-        if p.find_parent("div", attrs={"lang": "sa"}) is not None:
+        if p.find_parent("div", attrs={"lang": "sa"}) is not None:  # Sanskrit block
             continue
         for sup in p.find_all("sup"):
             sup.decompose()
-        text = p.get_text(" ", strip=True)
-        text = html.unescape(text).replace("​", "")
+        text = html.unescape(p.get_text(" ", strip=True)).replace("​", "")
+        # a few Sanskrit half-lines sit outside the Sanskrit block (e.g. before 1.28); keep only the English
+        text = re.sub(r"[ऀ-ॿ᳐-᳿꣠-ꣿ]+", " ", text)
         text = re.sub(r"\s+", " ", text).strip()
-        m = re.match(r"^(.*?)\s*\((\d+)(?:\s*[-–,]\s*(\d+))?\)\s*$", text)
-        if not m:
+        if not text or (len(text) < 40 and text.endswith("said:")) or text.startswith("Thus in the glorious"):
             continue
-        body = re.sub(r"\s+([,.;:!?])", r"\1", m.group(1).strip())
-        first, last = int(m.group(2)), int(m.group(3) or m.group(2))
+        m = NUMBER_RE.match(text)
+        if m and re.search(r"\(\d+(?:\s*[-–,]\s*\d+)?\)?\s*$", text):
+            paras.append((_clean(m.group(1)), int(m.group(2)), int(m.group(3) or m.group(2))))
+        else:
+            paras.append((_clean(text), None, None))
+
+    verses: dict[int, str] = {}
+    expected = 1
+    pending: list[str] = []
+    numbered = [i for i, p in enumerate(paras) if p[1] is not None]
+    for idx, (body, first, last) in enumerate(paras):
+        if first is None:
+            if expected > 1:          # text before verse 1 is the chapter heading, not a verse
+                pending.append(body)
+            continue
+        nxt = next((paras[j][1] for j in numbered if j > idx), None)
+        if pending and first == expected + len(pending):
+            for k, t in enumerate(pending):
+                verses.setdefault(expected + k, t)
+            expected += len(pending)
+        elif first > expected and nxt == first and not pending:
+            first = last = expected   # typo: the next paragraph carries this same number
+        elif pending and first == expected:
+            # a page break split this verse: the unnumbered paragraph is its first half
+            body = " ".join(pending + [body])
+        pending = []
         for num in range(first, last + 1):
-            if body and num not in verses:
-                verses[num] = body
+            if body:
+                verses.setdefault(num, body)
+        expected = max(expected, last + 1)
     return verses
 
 

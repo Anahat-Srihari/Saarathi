@@ -213,7 +213,7 @@ fun ChatScreen(
                 Composer(
                     value = input, onValueChange = { input = it }, streaming = isStreaming,
                     onSend = { vm.send(input); input = "" }, onStop = { vm.cancel() },
-                    onAttach = { picker.launch(arrayOf("image/*", "application/pdf", "text/plain")) },
+                    onAttach = { picker.launch(arrayOf("image/*", "text/plain")) },
                 )
             }
         },

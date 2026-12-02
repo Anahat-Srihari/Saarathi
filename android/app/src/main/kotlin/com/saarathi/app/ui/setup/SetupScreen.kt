@@ -174,17 +174,25 @@ fun SetupScreen(container: AppContainer, appVm: AppViewModel, onContinue: () -> 
                 StatusRow("Mahabharata passages", status?.passages?.toString() ?: "…", ok = (status?.passages ?: 0) > 1000)
                 StatusRow("Your edition's translations", status?.editionVerses?.toString() ?: "…", ok = (status?.editionVerses ?: 0) > 0)
                 Spacer(Modifier.height(8.dp))
-                Text("Optional: link your own PDFs so verse cards can open the original page, and import the edition pack generated from your Bhagavad-gītā As It Is PDF (see docs/SETUP.md).", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                Spacer(Modifier.height(8.dp))
-                StatusRow("Gita PDF linked", if (settings.gitaPdfUri.isBlank()) "No" else "Yes", ok = settings.gitaPdfUri.isNotBlank())
-                StatusRow("Mahabharata PDF linked", if (settings.mahabharataPdfUri.isBlank()) "No" else "Yes", ok = settings.mahabharataPdfUri.isNotBlank())
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { gitaPicker.launch(arrayOf("application/pdf")) }) { Text("Link Gita PDF") }
-                    OutlinedButton(onClick = { mbPicker.launch(arrayOf("application/pdf")) }) { Text("Link Mahabharata PDF") }
+                if (container.bundled.enabled) {
+                    Text("The three books are built into this app. Verse cards and passages open the original pages directly; nothing to link or import.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    StatusRow("Bhagavad-gītā As It Is PDF", "built in", ok = true)
+                    StatusRow("Gita Slokas PDF", "built in", ok = true)
+                    StatusRow("Mahabharata PDF", "built in", ok = true)
+                } else {
+                    Text("Optional: link your own PDFs so verse cards can open the original page, and import the edition pack generated from your Bhagavad-gītā As It Is PDF (see docs/SETUP.md).", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    StatusRow("Gita PDF linked", if (settings.gitaPdfUri.isBlank()) "No" else "Yes", ok = settings.gitaPdfUri.isNotBlank())
+                    StatusRow("Mahabharata PDF linked", if (settings.mahabharataPdfUri.isBlank()) "No" else "Yes", ok = settings.mahabharataPdfUri.isNotBlank())
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { gitaPicker.launch(arrayOf("application/pdf")) }) { Text("Link Gita PDF") }
+                        OutlinedButton(onClick = { mbPicker.launch(arrayOf("application/pdf")) }) { Text("Link Mahabharata PDF") }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { packPicker.launch(arrayOf("application/json", "*/*")) }) { Text("Import edition pack (.json)") }
                 }
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = { packPicker.launch(arrayOf("application/json", "*/*")) }) { Text("Import edition pack (.json)") }
                 message?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodySmall, color = c.textPrimary) }
             }
 

@@ -36,7 +36,7 @@ How the four features are wired, for whoever extends them:
   "Reflect with Krishna" saves the entry, then sets `container.pendingAttachment` (an `Attachment` of kind
   `journal`), `pendingPrompt` and `pendingJournalLink`; `ChatViewModel` picks all three up, and when the first
   message creates the conversation it writes `linkedConversationId` back to the entry. `PromptBuilder.userTurn`
-  labels a `journal` attachment differently from OCR/PDF text; the system prompt is unchanged.
+  labels a `journal` attachment differently from OCR text; the system prompt is unchanged.
 * **Karma Steps.** `karma/KarmaSteps.extract` (pure, unit-tested) finds a numbered or dashed list of 2–7 items in
   a reply. `ChatScreen` shows "Save as Karma Steps (n)" under such a bubble and "Saved as Karma Steps" once rows
   exist for that `messageId`. `KarmaStepEntity` rows carry `conversationId`, `messageId`, `done`, `doneAt`. The
@@ -69,7 +69,7 @@ end of this section.
   Keystore wrapped by a user passphrase, export via SAF.
 
 Deferred, for later: **Voice** — `sherpa-onnx` Android AAR for streaming speech-to-text and Piper text-to-speech,
-with the speech models as optional user imports like GGUF files. The `RECORD_AUDIO` permission is already declared.
+with the speech models as optional user imports like GGUF files. The `RECORD_AUDIO` permission was removed in 0.3.4 (it made antivirus apps flag Saarathi) and would have to be added back.
 
 ## Conventions
 

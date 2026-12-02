@@ -159,7 +159,7 @@ class ChatViewModel(private val container: AppContainer, initialConversationId: 
     fun toggleVerseBookmark(card: ScriptureRepository.VerseCard) = viewModelScope.launch {
         val ref = card.verse.ref
         if (isVerseBookmarked(ref)) container.conversations.removeBookmark(BookmarkKind.VERSE, ref)
-        else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", card.translation?.text?.take(160) ?: card.verse.iast.take(160))
+        else container.conversations.addBookmark(BookmarkKind.VERSE, ref, "Bhagavad Gita $ref", card.plainText?.take(160) ?: card.verse.iast.take(160))
     }
 
     // Karma Steps
